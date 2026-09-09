@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>대림 견적서</title>
+<meta name="theme-color" content="#7A1F38">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="대림 견적서">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" onerror="window.__libLoadFail && window.__libLoadFail('xlsx')"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" onerror="window.__libLoadFail && window.__libLoadFail('jszip')"></script>
+<style>
+  :root{
+    --maroon:#7A1F38;
+    --maroon-dark:#5E1729;
+    --ink:#1C1C1C;
+    --paper:#FAFAF8;
+    --line:#E4E1DA;
+    --muted:#8A8578;
+    --gold:#C9A24B;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:"Pretendard","Malgun Gothic","맑은 고딕",-apple-system,sans-serif;
+    background:var(--paper);
+    color:var(--ink);
+    min-height:100vh;
+  }
+  #libError{
+    display:none;
+    background:#FBEAEA;border:1px solid #E5B4B0;color:#8A2E27;
+    padding:14px 16px;border-radius:4px;font-size:13px;line-height:1.6;
+    margin-bottom:20px;
+  }
+  #libError.show{display:block;}
+
+  .wrap{max-width:760px;margin:0 auto;padding:calc(32px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));}
+  header{margin-bottom:28px;}
+  h1{
+    font-size:22px;
+    font-weight:700;
+    margin:0 0 6px;
+    letter-spacing:-0.01em;
+  }
+  .sub{color:var(--muted);font-size:14px;line-height:1.6;margin:0;}
+
+  #dropzone{
+    border:1.5px dashed #C9C4B6;
+    border-radius:4px;
+    padding:36px 20px;
+    text-align:center;
+    cursor:pointer;
+    background:#fff;
+    transition:border-color .15s ease, background .15s ease;
+  }
+  #dropzone:hover, #dropzone.drag{
+    border-color:var(--maroon);
+    background:#FDF7F8;
+  }
+  #dropzone .icon{
+    width:36px;height:36px;margin:0 auto 12px;
+    border:1.5px solid var(--maroon);
+    border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    color:var(--maroon);font-size:18px;
+  }
+  #dropzone .label{font-size:15px;font-weight:600;margin-bottom:4px;}
+  #dropzone .hint{font-size:13px;color:var(--muted);}
+  #fileInput{display:none;}
+
+  #status{
+    margin-top:14px;font-size:13px;color:var(--muted);
+    min-height:18px;
+  }
+  #status.err{color:#B3261E;}
+
+  #resultArea{margin-top:32px;display:none;}
+  #resultArea.show{display:block;}
+
+  #canvasHost{
+    width:100%;
+    border:1px solid var(--line);
+    border-radius:4px;
+    overflow:hidden;
+    background:#fff;
+  }
+  #canvasHost canvas{display:block;width:100%;height:auto;}
+
+  .actions{
+    display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;
+  }
+  button.act{
+    flex:1 1 auto;
+    min-width:140px;
+    padding:13px 18px;
+    border:none;
+    border-radius:4px;
+    font-size:14px;
+    font-weight:600;
+    cursor:pointer;
+    transition:opacity .15s ease, transform .05s ease;
+  }
+  button.act:active{transform:translateY(1px);}
+  #btnDownload{background:var(--maroon);color:#fff;}
+  #btnDownload:hover{background:var(--maroon-dark);}
+  #btnCopy{background:#fff;color:var(--ink);border:1px solid #D8D4C8;}
+  #btnCopy:hover{background:#F3F1EA;}
+  #copyMsg{
+    font-size:12px;color:var(--muted);text-align:center;margin-top:8px;
+    visibility:hidden;
+  }
+  #copyMsg.show{visibility:visible;}
+
+  .again{
+    display:block;margin:22px auto 0;
+    background:none;border:none;color:var(--muted);
+    font-size:13px;text-decoration:underline;cursor:pointer;
+    padding:6px;
+  }
+
+  #acctBox{
+    background:#fff;border:1px solid var(--line);border-radius:4px;
+    margin-bottom:20px;padding:2px 16px;
+  }
+  #acctBox summary{
+    cursor:pointer;padding:12px 0;font-size:14px;font-weight:600;
+    list-style:none;display:flex;align-items:center;gap:8px;
+  }
+  #acctBox summary::-webkit-details-marker{display:none;}
+  #acctBox summary::before{
+    content:'▸';color:var(--muted);font-size:11px;
+  }
+  #acctBox[open] summary::before{content:'▾';}
+  .acctSaved{
+    font-size:12px;font-weight:400;color:var(--maroon);
+  }
+  .acctForm{padding:4px 0 16px;display:flex;flex-direction:column;gap:8px;}
+  .acctForm input{
+    padding:10px 12px;border:1px solid #D8D4C8;border-radius:4px;
+    font-size:14px;font-family:inherit;
+  }
+  .acctForm input:focus{outline:none;border-color:var(--maroon);}
+  .acctBtnRow{display:flex;gap:8px;margin-top:2px;}
+  .acctBtnRow button{
+    flex:1;padding:9px;border-radius:4px;font-size:13px;cursor:pointer;
+    border:1px solid #D8D4C8;background:#fff;
+  }
+  #btnAcctSave{background:var(--ink);color:#fff;border-color:var(--ink);}
+  .acctHint{font-size:12px;color:var(--muted);margin:2px 0 0;line-height:1.5;}
+
+  .toggleBtn{
+    display:none;width:100%;margin-top:10px;
+    padding:11px;border-radius:4px;font-size:13px;font-weight:600;
+    background:#fff;color:var(--ink);border:1px solid #D8D4C8;cursor:pointer;
+  }
+  .toggleBtn:hover{background:#F3F1EA;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>견적서 뷰어</h1>
+    <p class="sub">견적서 엑셀 파일(원본 xlsm)을 올리면 견적서 이미지를 바로 만들어드려요.</p>
+  </header>
+
+  <div id="libError"></div>
+
+  <details id="acctBox">
+    <summary>입금 계좌 정보 <span class="acctSaved" id="acctSavedTag"></span></summary>
+    <div class="acctForm">
+      <input type="text" id="acctBank" placeholder="은행명 (예: 국민은행)">
+      <input type="text" id="acctNumber" placeholder="계좌번호">
+      <input type="text" id="acctHolder" placeholder="예금주">
+      <div class="acctBtnRow">
+        <button type="button" id="btnAcctSave">저장</button>
+        <button type="button" id="btnAcctClear">지우기</button>
+      </div>
+      <p class="acctHint">한 번 저장해두면 다음에 견적서를 만들 때도 자동으로 하단에 표시돼요. (이 브라우저에만 저장됩니다)</p>
+    </div>
+  </details>
+
+  <div id="dropzone">
+    <div class="icon">↑</div>
+    <div class="label">파일을 여기로 끌어오거나 눌러서 선택</div>
+    <div class="hint">.xlsm / .xlsx</div>
+    <input type="file" id="fileInput" accept=".xlsm,.xlsx">
+  </div>
+  <div id="status"></div>
+
+  <div id="resultArea">
+    <div id="canvasHost"></div>
+    <div class="actions">
+      <button class="act" id="btnDownload">이미지로 저장</button>
+      <button class="act" id="btnCopy">클립보드에 복사</button>
+    </div>
+    <button class="toggleBtn" id="btnToggleSub"></button>
+    <div id="copyMsg">복사됐어요. 카톡 등에 바로 붙여넣으세요.</div>
+    <button class="again" id="btnAgain">다른 파일 올리기</button>
+  </div>
+</div>
+
+<script>
+const libErrorEl = document.getElementById('libError');
+window.__libLoadFail = function(name) {
+  libErrorEl.classList.add('show');
+  libErrorEl.textContent =
+    (name === 'xlsx' ? '엑셀 처리' : '압축 처리') +
+    ' 라이브러리를 인터넷에서 불러오지 못했어요. 인터넷 연결을 확인하시거나, ' +
+    '이 페이지를 일반 웹 브라우저(크롬 등)에서 직접 열어보세요.';
+};
+
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+const statusEl = document.getElementById('status');
+const resultArea = document.getElementById('resultArea');
+const canvasHost = document.getElementById('canvasHost');
+const btnAgain = document.getElementById('btnAgain');
+const btnDownload = document.getElementById('btnDownload');
+const btnCopy = document.getElementById('btnCopy');
+const copyMsg = document.getElementById('copyMsg');
+const btnToggleSub = document.getElementById('btnToggleSub');
+const acctSavedTag = document.getElementById('acctSavedTag');
+const acctBank = document.getElementById('acctBank');
+const acctNumber = document.getElementById('acctNumber');
+const acctHolder = document.getElementById('acctHolder');
+
+let lastCanvas = null;
+let lastData = null;
+let hideSubItems = false;
+
+// ---- 계좌 정보 저장/불러오기 (이 브라우저 안에서만 저장됨) ----
+const ACCT_KEY = 'estimateViewer.account';
+function loadAccount() {
+  try {
+    const raw = localStorage.getItem(ACCT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function saveAccount(acct) {
+  try { localStorage.setItem(ACCT_KEY, JSON.stringify(acct)); } catch (e) { /* 저장 안 되면 이번 세션만 사용 */ }
+}
+function clearAccount() {
+  try { localStorage.removeItem(ACCT_KEY); } catch (e) {}
+}
+function refreshAcctUI() {
+  const acct = loadAccount();
+  if (acct && (acct.bank || acct.number || acct.holder)) {
+    acctBank.value = acct.bank || '';
+    acctNumber.value = acct.number || '';
+    acctHolder.value = acct.holder || '';
+    acctSavedTag.textContent = '저장됨';
+  } else {
+    acctSavedTag.textContent = '';
+  }
+}
+document.getElementById('btnAcctSave').addEventListener('click', () => {
+  saveAccount({ bank: acctBank.value.trim(), number: acctNumber.value.trim(), holder: acctHolder.value.trim() });
+  refreshAcctUI();
+  if (lastData) { renderEstimate(lastData); }
+});
+document.getElementById('btnAcctClear').addEventListener('click', () => {
+  clearAccount();
+  acctBank.value = ''; acctNumber.value = ''; acctHolder.value = '';
+  refreshAcctUI();
+  if (lastData) { renderEstimate(lastData); }
+});
+refreshAcctUI();
+
+btnToggleSub.addEventListener('click', () => {
+  hideSubItems = !hideSubItems;
+  updateToggleBtnLabel();
+  if (lastData) renderEstimate(lastData);
+});
+function updateToggleBtnLabel() {
+  btnToggleSub.textContent = hideSubItems ? '세부항목 보이기' : '세부항목 숨기기';
+}
+updateToggleBtnLabel();
+
+dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+dropzone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropzone.classList.remove('drag');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e => {
+  if (e.target.files.length) handleFile(e.target.files[0]);
+});
+btnAgain.addEventListener('click', () => {
+  resultArea.classList.remove('show');
+  statusEl.textContent = '';
+  statusEl.classList.remove('err');
+  fileInput.value = '';
+});
+
+function setStatus(msg, isErr) {
+  statusEl.textContent = msg;
+  statusEl.classList.toggle('err', !!isErr);
+}
+
+async function handleFile(file) {
+  if (typeof XLSX === 'undefined') {
+    setStatus('엑셀 처리 라이브러리가 아직 준비되지 않았어요. 잠시 후 다시 시도해주세요.', true);
+    return;
+  }
+  setStatus('읽는 중...');
+  resultArea.classList.remove('show');
+  try {
+    const buf = await file.arrayBuffer();
+
+    // 로고 이미지 추출 시도 (xlsm은 zip 파일이라 xl/media 안에 그림이 있음)
+    let logoDataUrl = null;
+    if (typeof JSZip !== 'undefined') {
+      try {
+        const zip = await JSZip.loadAsync(buf);
+        const mediaFiles = Object.keys(zip.files).filter(n => /^xl\/media\/image\d*\.(png|jpg|jpeg)$/i.test(n));
+        if (mediaFiles.length) {
+          const imgFile = zip.files[mediaFiles[0]];
+          const base64 = await imgFile.async('base64');
+          const ext = mediaFiles[0].split('.').pop().toLowerCase();
+          const mime = ext === 'png' ? 'image/png' : 'image/jpeg';
+          logoDataUrl = `data:${mime};base64,${base64}`;
+        }
+      } catch (e) { /* 로고 없으면 그냥 진행 */ }
+    }
+
+    const wb = XLSX.read(buf, { type: 'array', cellFormula: false });
+    const sheetName = wb.SheetNames.includes('원본') ? '원본' : wb.SheetNames[0];
+    const ws = wb.Sheets[sheetName];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+
+    const data = parseEstimate(aoa);
+    if (!data) {
+      setStatus('견적 내용을 찾지 못했어요. "원본" 시트에 순번/구분/공급가/시공비/합계 표가 있는지 확인해주세요.', true);
+      return;
+    }
+    data.logoDataUrl = logoDataUrl;
+    lastData = data;
+    hideSubItems = false;
+    updateToggleBtnLabel();
+    btnToggleSub.style.display = (data.detailRows && data.detailRows.some(r => r.isSub)) ? 'block' : 'none';
+
+    renderEstimate(data);
+    setStatus('');
+    resultArea.classList.add('show');
+  } catch (err) {
+    console.error(err);
+    const msg = (err && (err.message || err.toString)) ? (err.message || err.toString()) : String(err);
+    setStatus('파일을 읽는 중 문제가 생겼어요: ' + msg, true);
+  }
+}
+
+function norm(v) {
+  return String(v == null ? '' : v).replace(/\s+/g, '');
+}
+function toNum(v) {
+  if (typeof v === 'number') return v;
+  const n = Number(String(v).replace(/[^0-9.\-]/g, ''));
+  return isNaN(n) ? 0 : n;
+}
+
+function parseEstimate(aoa) {
+  let titleText = '';
+  let addressText = '';
+  let headerRow = -1;
+  let colSeq = -1, colGubun = -1, colSupply = -1, colLabor = -1, colTotal = -1;
+
+  // 제목 찾기
+  outerTitle:
+  for (let r = 0; r < Math.min(aoa.length, 15); r++) {
+    for (let c = 0; c < aoa[r].length; c++) {
+      const t = String(aoa[r][c] || '');
+      if (t.includes('견적서') || t.toUpperCase().includes('ESTIMATE')) {
+        titleText = t.trim();
+        break outerTitle;
+      }
+    }
+  }
+
+  // 주소 찾기
+  outerAddr:
+  for (let r = 0; r < Math.min(aoa.length, 20); r++) {
+    for (let c = 0; c < aoa[r].length; c++) {
+      if (norm(aoa[r][c]) === '주소') {
+        for (let c2 = c + 1; c2 < aoa[r].length; c2++) {
+          if (norm(aoa[r][c2]) !== '') {
+            addressText = String(aoa[r][c2]).trim();
+            break;
+          }
+        }
+        break outerAddr;
+      }
+    }
+  }
+
+  // 요약표 헤더 행 찾기 (순번 + 구분 + 공급가가 같은 행에 있는 곳)
+  for (let r = 0; r < aoa.length; r++) {
+    let cSeq = -1, cGubun = -1, cSupply = -1, cLabor = -1, cTotal = -1;
+    for (let c = 0; c < aoa[r].length; c++) {
+      const t = norm(aoa[r][c]);
+
+      // 원본 리포트에는 좌측 견적값 뒤에 소비자가 영역이 한 번 더 나올 수 있음.
+      // 요약표는 반드시 '소비자가' 영역보다 왼쪽의 첫 번째 공급가/시공비/합계를 사용한다.
+      if (t === '권장소비자가' || t === '소비자가' || t.includes('소비자가격')) break;
+
+      if (t === '순번' && cSeq < 0) cSeq = c;
+      else if (t === '구분' && cGubun < 0) cGubun = c;
+      else if (t === '공급가' && cSupply < 0) cSupply = c;
+      else if (t === '시공비' && cLabor < 0) cLabor = c;
+      else if ((t === '합계' || t === '합 계') && cTotal < 0) cTotal = c;
+    }
+    if (cSeq >= 0 && cGubun >= 0 && cSupply >= 0) {
+      headerRow = r;
+      colSeq = cSeq; colGubun = cGubun; colSupply = cSupply; colLabor = cLabor; colTotal = cTotal;
+      break;
+    }
+  }
+
+  if (headerRow < 0) return null;
+
+  const rows = [];
+  let subtotal = null;
+  const gubunEnd = colSupply - 1;
+
+  for (let r = headerRow + 1; r < aoa.length; r++) {
+    const row = aoa[r] || [];
+    const seqVal = row[colSeq];
+    let gubunText = '';
+    for (let c = colGubun; c <= gubunEnd; c++) {
+      if (norm(row[c]) !== '') { gubunText = String(row[c]).trim(); break; }
+    }
+    const supplyVal = toNum(row[colSupply]);
+    const laborVal = colLabor >= 0 ? toNum(row[colLabor]) : 0;
+    const totalVal = colTotal >= 0 ? toNum(row[colTotal]) : (supplyVal + laborVal);
+
+    const isSubtotal = norm(gubunText).includes('소계') || norm(seqVal).includes('소계');
+
+    if (isSubtotal) {
+      subtotal = { supply: supplyVal, labor: laborVal, total: totalVal };
+      break;
+    }
+
+    // 빈 행 여러개 연속되면 표 끝난 것으로 판단
+    if (norm(seqVal) === '' && gubunText === '' && supplyVal === 0 && laborVal === 0 && totalVal === 0) {
+      if (rows.length > 0) break;
+      continue;
+    }
+    if (gubunText === '') continue;
+
+    rows.push({
+      seq: String(seqVal || '').trim(),
+      gubun: gubunText,
+      supply: supplyVal,
+      labor: laborVal,
+      total: totalVal
+    });
+  }
+
+  if (rows.length === 0) return null;
+  if (!subtotal) {
+    subtotal = rows.reduce((acc, r) => ({
+      supply: acc.supply + r.supply,
+      labor: acc.labor + r.labor,
+      total: acc.total + r.total
+    }), { supply: 0, labor: 0, total: 0 });
+  }
+
+  const detailRows = parseDetailTable(aoa);
+  const account = loadAccount();
+
+  return { titleText, addressText, rows, subtotal, detailRows, account };
+}
+
+// 세부 항목표(제품명/수량/공급가/합계) 파싱. 순번이 'ㄴ'으로 시작하면 하위 세부항목.
+function isTotalText(s) {
+  return norm(s).toUpperCase().includes('TOTAL');
+}
+
+function parseDetailTable(aoa) {
+  let headerRow = -1;
+  let colItem = -1, colSeq = -1, colName = -1, colQty = -1, colSupply = -1, colTotal = -1;
+
+  for (let r = 0; r < aoa.length; r++) {
+    let cItem = -1, cSeq = -1, cName = -1, cQty = -1, cSupply = -1, cTotal = -1;
+    for (let c = 0; c < aoa[r].length; c++) {
+      const t = norm(aoa[r][c]);
+      if (t === '아이템') cItem = c;
+      else if (t === '순번') cSeq = c;
+      else if (t === '제품명') cName = c;
+      else if (t === '수량') cQty = c;
+      else if (t === '공급가') cSupply = c;
+      else if (t === '권장소비자가' || t === '소비자가') break; // 소비자가 열부터는 무시 (원본 매크로도 이 열은 삭제함)
+      else if (t === '합계' || t === '합 계') { if (cTotal < 0) cTotal = c; } // 공급가 옆 첫 번째 합계만 사용
+    }
+    if (cSeq >= 0 && cName >= 0) {
+      headerRow = r;
+      colItem = cItem; colSeq = cSeq; colName = cName; colQty = cQty; colSupply = cSupply; colTotal = cTotal;
+      break;
+    }
+  }
+  if (headerRow < 0) return [];
+
+  const rows = [];
+  const nameEnd = colSupply > colName ? colSupply - 1 : colName;
+  let blankStreak = 0;
+
+  for (let r = headerRow + 1; r < aoa.length; r++) {
+    const row = aoa[r] || [];
+    const itemVal = colItem >= 0 ? String(row[colItem] || '').trim() : '';
+    const seqVal = String(row[colSeq] || '').trim();
+    let nameText = '';
+    for (let c = colName; c <= nameEnd; c++) {
+      if (norm(row[c]) !== '') { nameText = String(row[c]).trim(); break; }
+    }
+    const qtyVal = colQty >= 0 ? row[colQty] : '';
+    const supplyVal = colSupply >= 0 ? toNum(row[colSupply]) : 0;
+    const totalVal = colTotal >= 0 ? toNum(row[colTotal]) : 0;
+
+    // B열(아이템)에 TOTAL이 있는 행은 원본 매크로에서도 통째로 삭제되는 행 (전체 총합계, 출력 안 함)
+    if (isTotalText(itemVal)) continue;
+
+    if (seqVal === '' && nameText === '' && supplyVal === 0 && totalVal === 0) {
+      blankStreak++;
+      if (blankStreak >= 2 && rows.length > 0) break;
+      continue;
+    }
+    blankStreak = 0;
+
+    // D열(순번)에 TOTAL이 있는 행 = 품목 그룹 소계 행 (하늘색으로 강조)
+    const isGroupTotal = isTotalText(seqVal);
+    if (!isGroupTotal && nameText === '') continue;
+
+    rows.push({
+      seq: isGroupTotal ? '' : seqVal,
+      name: isGroupTotal ? (nameText || '소 계') : nameText,
+      qty: qtyVal === '' || qtyVal == null ? '' : String(qtyVal).trim(),
+      supply: supplyVal,
+      total: totalVal,
+      isSub: norm(seqVal).startsWith('ㄴ'),
+      isGroupTotal: isGroupTotal
+    });
+  }
+  return rows;
+}
+
+function fmt(n) {
+  return Math.round(n).toLocaleString('ko-KR');
+}
+
+// 세부 항목 숫자 표기: 0원은 '-'로 표시
+function fmtDetail(n) {
+  return Math.round(toNum(n)) === 0 ? '-' : fmt(n);
+}
+
+function renderEstimate(data) {
+  const W = 1000;
+  const rowH = 56;
+  const headerH = 64;
+  const bannerH = 78;
+  const addrH = 56;
+  const labelH = 46;
+  const subtotalH = 66;
+  const padBottom = 24;
+  const tableTop = bannerH + 16 + addrH + 16 + labelH;
+  const tableBodyH = headerH + data.rows.length * rowH + subtotalH;
+
+  const visibleDetail = (data.detailRows || []).filter(r => !(hideSubItems && r.isSub));
+  const detailRowH = 46;
+  const detailHeaderH = 50;
+  const detailLabelH = 40;
+  const hasDetail = visibleDetail.length > 0;
+  const detailBlockH = hasDetail ? (16 + detailLabelH + detailHeaderH + visibleDetail.length * detailRowH) : 0;
+
+  const acct = data.account;
+  const hasAcct = acct && (acct.bank || acct.number || acct.holder);
+  const acctH = hasAcct ? 64 : 0;
+
+  const H = tableTop + tableBodyH + detailBlockH + acctH + padBottom;
+
+  const colSeqW = 60;
+  const colGubunW = 380;
+  const colSupplyW = 190;
+  const colLaborW = 190;
+  const colTotalW = W - colSeqW - colGubunW - colSupplyW - colLaborW;
+  const xSeq = 0;
+  const xGubun = xSeq + colSeqW;
+  const xSupply = xGubun + colGubunW;
+  const xLabor = xSupply + colSupplyW;
+  const xTotal = xLabor + colLaborW;
+
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="'Malgun Gothic','맑은 고딕',sans-serif">`;
+  svg += `<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`;
+
+  // 배너
+  svg += `<rect x="0" y="0" width="${W}" height="${bannerH}" fill="#7A1F38"/>`;
+  svg += `<text x="${W/2}" y="${bannerH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="24" font-weight="700">${escapeXml(data.titleText || '견 적 서')}</text>`;
+  if (data.logoDataUrl) {
+    const logoH = 40, logoW = 90;
+    svg += `<image href="${data.logoDataUrl}" x="${W - logoW - 18}" y="${(bannerH - logoH)/2}" width="${logoW}" height="${logoH}" preserveAspectRatio="xMidYMid meet"/>`;
+  }
+
+  // 주소
+  const addrY = bannerH + 16;
+  svg += `<rect x="0" y="${addrY}" width="${W}" height="${addrH}" fill="#ffffff" stroke="#1C1C1C" stroke-width="1.2"/>`;
+  svg += `<rect x="0" y="${addrY}" width="90" height="${addrH}" fill="#ffffff" stroke="#1C1C1C" stroke-width="1.2"/>`;
+  svg += `<text x="45" y="${addrY + addrH/2}" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700">주소</text>`;
+  svg += `<text x="112" y="${addrY + addrH/2}" dominant-baseline="central" font-size="17">${escapeXml(data.addressText || '')}</text>`;
+
+  // 총 견적 내용 라벨
+  const labelY = addrY + addrH + 16;
+  svg += `<text x="0" y="${labelY + labelH/2}" dominant-baseline="central" font-size="19" font-weight="700">총 견적 내용 TOTAL ESTIMATE</text>`;
+
+  // 표 헤더
+  let y = labelY + labelH;
+  svg += tableCellRow(y, headerH, [
+    {x: xSeq, w: colSeqW, text: '순번'},
+    {x: xGubun, w: colGubunW, text: '구 분'},
+    {x: xSupply, w: colSupplyW, text: '공급가'},
+    {x: xLabor, w: colLaborW, text: '시공비'},
+    {x: xTotal, w: colTotalW, text: '합계'}
+  ], {fill:'#D9D9D9', fontSize:18, bold:true, color:'#1C1C1C'});
+  y += headerH;
+
+  // 데이터 행
+  for (const r of data.rows) {
+    svg += tableCellRow(y, rowH, [
+      {x: xSeq, w: colSeqW, text: r.seq},
+      {x: xGubun, w: colGubunW, text: r.gubun},
+      {x: xSupply, w: colSupplyW, text: fmt(r.supply)},
+      {x: xLabor, w: colLaborW, text: fmt(r.labor)},
+      {x: xTotal, w: colTotalW, text: fmt(r.total)}
+    ], {fill:'#ffffff', fontSize:16, bold:false, color:'#1C1C1C'});
+    y += rowH;
+  }
+
+  // 소계 행
+  svg += `<rect x="0" y="${y}" width="${xTotal}" height="${subtotalH}" fill="#7A1F38" stroke="#1C1C1C" stroke-width="1.2"/>`;
+  // '소 계'는 순번+구분 영역 전체의 정중앙에 배치
+  svg += `<text x="${xSupply/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="17" font-weight="700">소 계</text>`;
+  svg += `<text x="${xSupply + colSupplyW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="17" font-weight="700">${fmt(data.subtotal.supply)}</text>`;
+  svg += `<text x="${xLabor + colLaborW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="17" font-weight="700">${fmt(data.subtotal.labor)}</text>`;
+  svg += `<rect x="${xTotal}" y="${y}" width="${colTotalW}" height="${subtotalH}" fill="#FFFF00" stroke="#1C1C1C" stroke-width="1.2"/>`;
+  svg += `<text x="${xTotal + colTotalW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#FF0000" font-size="22" font-weight="700">${fmt(data.subtotal.total)}</text>`;
+  y += subtotalH;
+
+  // 세부 항목표 (제품명/수량/공급가/합계)
+  if (hasDetail) {
+    y += 16;
+    svg += `<text x="0" y="${y + detailLabelH/2}" dominant-baseline="central" font-size="17" font-weight="700">세부 항목</text>`;
+    y += detailLabelH;
+
+    const dColSeqW = 60;
+    const dColQtyW = 90;
+    const dColSupplyW = 190;
+    const dColTotalW = 190;
+    const dColNameW = W - dColSeqW - dColQtyW - dColSupplyW - dColTotalW;
+    const dxSeq = 0, dxName = dxSeq + dColSeqW, dxQty = dxName + dColNameW,
+          dxSupply = dxQty + dColQtyW, dxTotal = dxSupply + dColSupplyW;
+
+    svg += tableCellRow(y, detailHeaderH, [
+      {x: dxSeq, w: dColSeqW, text: '순번'},
+      {x: dxName, w: dColNameW, text: '제품명'},
+      {x: dxQty, w: dColQtyW, text: '수량'},
+      {x: dxSupply, w: dColSupplyW, text: '공급가'},
+      {x: dxTotal, w: dColTotalW, text: '합계'}
+    ], {fill:'#D9D9D9', fontSize:15, bold:true, color:'#1C1C1C'});
+    y += detailHeaderH;
+
+    for (const r of visibleDetail) {
+      const sub = r.isSub;
+      const gt = r.isGroupTotal;
+      const isMainNumbered = !sub && !gt && r.seq !== '';
+      let style;
+      if (gt) {
+        style = {fill:'#5B9BD5', fontSize:15, bold:true, color:'#ffffff'};
+      } else if (isMainNumbered) {
+        style = {fill:'#DDEBF7', fontSize:14, bold:true, color:'#1C1C1C'};
+      } else {
+        style = {fill:'#ffffff', fontSize: sub ? 12 : 14, bold:false, color: sub ? '#6b6b6b' : '#1C1C1C'};
+      }
+      if (gt) {
+        // 그룹 소계는 우측 '공급가+합계' 두 칸을 하나로 병합해 최종 합계만 중앙 표시
+        svg += tableCellRow(y, detailRowH, [
+          {x: dxSeq, w: dColSeqW, text: r.seq},
+          {x: dxName, w: dColNameW, text: r.name},
+          {x: dxQty, w: dColQtyW, text: r.qty}
+        ], style);
+        svg += `<rect x="${dxSupply}" y="${y}" width="${dColSupplyW + dColTotalW}" height="${detailRowH}" fill="${style.fill}" stroke="#1C1C1C" stroke-width="1"/>`;
+        svg += `<text x="${dxSupply + (dColSupplyW + dColTotalW)/2}" y="${y + detailRowH/2}" text-anchor="middle" dominant-baseline="central" font-size="${style.fontSize}" font-weight="700" fill="${style.color}">${escapeXml(fmt(r.total))}</text>`;
+      } else {
+        svg += tableCellRow(y, detailRowH, [
+          {x: dxSeq, w: dColSeqW, text: r.seq},
+          {x: dxName, w: dColNameW, text: r.name},
+          {x: dxQty, w: dColQtyW, text: r.qty},
+          {x: dxSupply, w: dColSupplyW, text: fmtDetail(r.supply)},
+          {x: dxTotal, w: dColTotalW, text: fmtDetail(r.total)}
+        ], style);
+      }
+      y += detailRowH;
+    }
+  }
+
+  // 계좌 정보
+  if (hasAcct) {
+    y += 8;
+    const line = [acct.bank, acct.number, acct.holder ? `(예금주 ${acct.holder})` : ''].filter(Boolean).join('  ');
+    svg += `<rect x="0" y="${y}" width="${W}" height="${acctH - 8}" fill="#F6F4EF" stroke="#D8D4C8" stroke-width="1"/>`;
+    svg += `<text x="${W/2}" y="${y + (acctH-8)/2}" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="#1C1C1C">입금계좌  ${escapeXml(line)}</text>`;
+  }
+
+  svg += `</svg>`;
+
+  drawSvgToCanvas(svg, W, H);
+}
+
+function tableCellRow(y, h, cells, style) {
+  let out = '';
+  for (const cell of cells) {
+    out += `<rect x="${cell.x}" y="${y}" width="${cell.w}" height="${h}" fill="${style.fill}" stroke="#1C1C1C" stroke-width="1"/>`;
+    out += `<text x="${cell.x + cell.w/2}" y="${y + h/2}" text-anchor="middle" dominant-baseline="central" font-size="${style.fontSize}" font-weight="${style.bold ? 700 : 400}" fill="${style.color}">${escapeXml(cell.text)}</text>`;
+  }
+  return out;
+}
+
+function escapeXml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function drawSvgToCanvas(svgStr, w, h) {
+  const scale = 2; // 고해상도
+  const canvas = document.createElement('canvas');
+  canvas.width = w * scale;
+  canvas.height = h * scale;
+  const ctx = canvas.getContext('2d');
+
+  const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.onload = () => {
+    ctx.scale(scale, scale);
+    ctx.drawImage(img, 0, 0, w, h);
+    URL.revokeObjectURL(url);
+    canvasHost.innerHTML = '';
+    canvasHost.appendChild(canvas);
+    lastCanvas = canvas;
+  };
+  img.onerror = () => {
+    setStatus('이미지를 그리는 중 문제가 생겼어요. 로고 이미지 형식이 특이하거나 파일이 손상됐을 수 있어요.', true);
+  };
+  img.src = url;
+}
+
+btnDownload.addEventListener('click', () => {
+  if (!lastCanvas) return;
+  const link = document.createElement('a');
+  link.download = '견적서.png';
+  link.href = lastCanvas.toDataURL('image/png');
+  link.click();
+});
+
+btnCopy.addEventListener('click', async () => {
+  if (!lastCanvas) return;
+  try {
+    lastCanvas.toBlob(async (blob) => {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      copyMsg.classList.add('show');
+      setTimeout(() => copyMsg.classList.remove('show'), 2500);
+    }, 'image/png');
+  } catch (e) {
+    setStatus('클립보드 복사가 지원되지 않는 환경이에요. "이미지로 저장"을 이용해주세요.', true);
+  }
+});
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
