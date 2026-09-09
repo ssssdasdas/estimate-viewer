@@ -3,14 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>대림 견적서</title>
-<meta name="theme-color" content="#7A1F38">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="대림 견적서">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-192.png">
+<title>견적서 뷰어</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" onerror="window.__libLoadFail && window.__libLoadFail('xlsx')"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" onerror="window.__libLoadFail && window.__libLoadFail('jszip')"></script>
 <style>
@@ -39,7 +32,7 @@
   }
   #libError.show{display:block;}
 
-  .wrap{max-width:760px;margin:0 auto;padding:calc(32px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));}
+  .wrap{max-width:760px;margin:0 auto;padding:32px 20px 80px;}
   header{margin-bottom:28px;}
   h1{
     font-size:22px;
@@ -140,11 +133,12 @@
     font-size:12px;font-weight:400;color:var(--maroon);
   }
   .acctForm{padding:4px 0 16px;display:flex;flex-direction:column;gap:8px;}
-  .acctForm input{
+  .acctForm select, .acctForm input{
     padding:10px 12px;border:1px solid #D8D4C8;border-radius:4px;
     font-size:14px;font-family:inherit;
   }
-  .acctForm input:focus{outline:none;border-color:var(--maroon);}
+  .acctForm select:focus, .acctForm input:focus{outline:none;border-color:var(--maroon);}
+  .acctForm select{background:#fff;}
   .acctBtnRow{display:flex;gap:8px;margin-top:2px;}
   .acctBtnRow button{
     flex:1;padding:9px;border-radius:4px;font-size:13px;cursor:pointer;
@@ -173,14 +167,17 @@
   <details id="acctBox">
     <summary>입금 계좌 정보 <span class="acctSaved" id="acctSavedTag"></span></summary>
     <div class="acctForm">
+      <select id="acctSelect" aria-label="저장된 계좌 선택"></select>
+      <input type="text" id="acctLabel" placeholder="계좌 이름 (예: 본사 / 욕실 / 주방)">
       <input type="text" id="acctBank" placeholder="은행명 (예: 국민은행)">
       <input type="text" id="acctNumber" placeholder="계좌번호">
       <input type="text" id="acctHolder" placeholder="예금주">
       <div class="acctBtnRow">
-        <button type="button" id="btnAcctSave">저장</button>
-        <button type="button" id="btnAcctClear">지우기</button>
+        <button type="button" id="btnAcctSave">저장 / 수정</button>
+        <button type="button" id="btnAcctNew">새 계좌</button>
+        <button type="button" id="btnAcctDelete">삭제</button>
       </div>
-      <p class="acctHint">한 번 저장해두면 다음에 견적서를 만들 때도 자동으로 하단에 표시돼요. (이 브라우저에만 저장됩니다)</p>
+      <p class="acctHint">여러 계좌를 저장하고 위 목록에서 선택할 수 있어요. 선택된 계좌가 견적서 하단에 표시됩니다. (이 브라우저에만 저장)</p>
     </div>
   </details>
 
@@ -225,6 +222,8 @@ const btnCopy = document.getElementById('btnCopy');
 const copyMsg = document.getElementById('copyMsg');
 const btnToggleSub = document.getElementById('btnToggleSub');
 const acctSavedTag = document.getElementById('acctSavedTag');
+const acctSelect = document.getElementById('acctSelect');
+const acctLabel = document.getElementById('acctLabel');
 const acctBank = document.getElementById('acctBank');
 const acctNumber = document.getElementById('acctNumber');
 const acctHolder = document.getElementById('acctHolder');
@@ -233,42 +232,135 @@ let lastCanvas = null;
 let lastData = null;
 let hideSubItems = false;
 
-// ---- 계좌 정보 저장/불러오기 (이 브라우저 안에서만 저장됨) ----
-const ACCT_KEY = 'estimateViewer.account';
-function loadAccount() {
+// ---- 계좌 정보 저장/불러오기 (여러 계좌 지원, 이 브라우저 안에서만 저장됨) ----
+const ACCTS_KEY = 'estimateViewer.accounts.v2';
+const LEGACY_ACCT_KEY = 'estimateViewer.account';
+let editingAccountId = null;
+
+function loadAccountStore() {
   try {
-    const raw = localStorage.getItem(ACCT_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch (e) { return null; }
+    const raw = localStorage.getItem(ACCTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.accounts)) return parsed;
+    }
+    // 이전 버전의 단일 계좌가 있으면 자동으로 가져오기
+    const legacyRaw = localStorage.getItem(LEGACY_ACCT_KEY);
+    if (legacyRaw) {
+      const a = JSON.parse(legacyRaw);
+      if (a && (a.bank || a.number || a.holder)) {
+        const id = 'acct_' + Date.now();
+        const store = {
+          accounts: [{ id, label: a.bank || '계좌 1', bank: a.bank || '', number: a.number || '', holder: a.holder || '' }],
+          activeId: id
+        };
+        localStorage.setItem(ACCTS_KEY, JSON.stringify(store));
+        return store;
+      }
+    }
+  } catch (e) {}
+  return { accounts: [], activeId: null };
 }
-function saveAccount(acct) {
-  try { localStorage.setItem(ACCT_KEY, JSON.stringify(acct)); } catch (e) { /* 저장 안 되면 이번 세션만 사용 */ }
+
+function saveAccountStore(store) {
+  try { localStorage.setItem(ACCTS_KEY, JSON.stringify(store)); } catch (e) {}
 }
-function clearAccount() {
-  try { localStorage.removeItem(ACCT_KEY); } catch (e) {}
+
+function getActiveAccount() {
+  const store = loadAccountStore();
+  return store.accounts.find(a => a.id === store.activeId) || store.accounts[0] || null;
 }
-function refreshAcctUI() {
-  const acct = loadAccount();
-  if (acct && (acct.bank || acct.number || acct.holder)) {
-    acctBank.value = acct.bank || '';
-    acctNumber.value = acct.number || '';
-    acctHolder.value = acct.holder || '';
-    acctSavedTag.textContent = '저장됨';
-  } else {
+
+function setAccountFields(acct) {
+  editingAccountId = acct ? acct.id : null;
+  acctLabel.value = acct ? (acct.label || '') : '';
+  acctBank.value = acct ? (acct.bank || '') : '';
+  acctNumber.value = acct ? (acct.number || '') : '';
+  acctHolder.value = acct ? (acct.holder || '') : '';
+}
+
+function refreshAcctUI(selectId) {
+  const store = loadAccountStore();
+  if (selectId && store.accounts.some(a => a.id === selectId)) store.activeId = selectId;
+  if (!store.activeId && store.accounts.length) store.activeId = store.accounts[0].id;
+  saveAccountStore(store);
+
+  acctSelect.innerHTML = '';
+  if (!store.accounts.length) {
+    const opt = document.createElement('option');
+    opt.value = ''; opt.textContent = '저장된 계좌 없음';
+    acctSelect.appendChild(opt);
+    acctSelect.disabled = true;
     acctSavedTag.textContent = '';
+    setAccountFields(null);
+    return;
   }
+
+  acctSelect.disabled = false;
+  for (const a of store.accounts) {
+    const opt = document.createElement('option');
+    opt.value = a.id;
+    opt.textContent = a.label || a.bank || '저장 계좌';
+    acctSelect.appendChild(opt);
+  }
+  acctSelect.value = store.activeId;
+  const active = store.accounts.find(a => a.id === store.activeId) || store.accounts[0];
+  setAccountFields(active);
+  acctSavedTag.textContent = `${store.accounts.length}개 저장됨`;
 }
+
+acctSelect.addEventListener('change', () => {
+  const store = loadAccountStore();
+  if (store.accounts.some(a => a.id === acctSelect.value)) {
+    store.activeId = acctSelect.value;
+    saveAccountStore(store);
+  }
+  refreshAcctUI(acctSelect.value);
+  if (lastData) renderEstimate(lastData);
+});
+
+document.getElementById('btnAcctNew').addEventListener('click', () => {
+  editingAccountId = null;
+  acctSelect.value = '';
+  acctLabel.value = ''; acctBank.value = ''; acctNumber.value = ''; acctHolder.value = '';
+  acctLabel.focus();
+});
+
 document.getElementById('btnAcctSave').addEventListener('click', () => {
-  saveAccount({ bank: acctBank.value.trim(), number: acctNumber.value.trim(), holder: acctHolder.value.trim() });
-  refreshAcctUI();
-  if (lastData) { renderEstimate(lastData); }
+  const bank = acctBank.value.trim();
+  const number = acctNumber.value.trim();
+  const holder = acctHolder.value.trim();
+  const labelInput = acctLabel.value.trim();
+  if (!bank && !number && !holder) return;
+
+  const store = loadAccountStore();
+  let id = editingAccountId;
+  let idx = id ? store.accounts.findIndex(a => a.id === id) : -1;
+  if (idx < 0) {
+    id = 'acct_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    const label = labelInput || bank || `계좌 ${store.accounts.length + 1}`;
+    store.accounts.push({ id, label, bank, number, holder });
+  } else {
+    const prev = store.accounts[idx];
+    store.accounts[idx] = { id, label: labelInput || bank || prev.label || `계좌 ${idx + 1}`, bank, number, holder };
+  }
+  store.activeId = id;
+  saveAccountStore(store);
+  refreshAcctUI(id);
+  if (lastData) renderEstimate(lastData);
 });
-document.getElementById('btnAcctClear').addEventListener('click', () => {
-  clearAccount();
-  acctBank.value = ''; acctNumber.value = ''; acctHolder.value = '';
-  refreshAcctUI();
-  if (lastData) { renderEstimate(lastData); }
+
+document.getElementById('btnAcctDelete').addEventListener('click', () => {
+  const store = loadAccountStore();
+  const id = editingAccountId || store.activeId;
+  if (!id) return;
+  store.accounts = store.accounts.filter(a => a.id !== id);
+  store.activeId = store.accounts[0] ? store.accounts[0].id : null;
+  saveAccountStore(store);
+  refreshAcctUI(store.activeId);
+  if (lastData) renderEstimate(lastData);
 });
+
 refreshAcctUI();
 
 btnToggleSub.addEventListener('click', () => {
@@ -472,9 +564,8 @@ function parseEstimate(aoa) {
   }
 
   const detailRows = parseDetailTable(aoa);
-  const account = loadAccount();
 
-  return { titleText, addressText, rows, subtotal, detailRows, account };
+  return { titleText, addressText, rows, subtotal, detailRows };
 }
 
 // 세부 항목표(제품명/수량/공급가/합계) 파싱. 순번이 'ㄴ'으로 시작하면 하위 세부항목.
@@ -558,28 +649,46 @@ function fmtDetail(n) {
   return Math.round(toNum(n)) === 0 ? '-' : fmt(n);
 }
 
+// 셀 폭에 따라 가능한 한 크게 표시하고, 긴 내용만 자동 축소한다.
+function textUnits(text) {
+  let units = 0;
+  for (const ch of String(text == null ? '' : text)) {
+    if (/\s/.test(ch)) units += 0.35;
+    else if (/[\u0000-\u00ff]/.test(ch)) units += 0.58;
+    else units += 1.0; // 한글/한자 등은 대략 글자폭 1em
+  }
+  return Math.max(units, 1);
+}
+
+function fitFontSize(text, cellWidth, preferred, minSize = 12, padding = 16) {
+  const usable = Math.max(10, cellWidth - padding * 2);
+  const estimatedAt1px = textUnits(text);
+  const fitted = usable / estimatedAt1px;
+  return Math.max(minSize, Math.min(preferred, Math.floor(fitted)));
+}
+
 function renderEstimate(data) {
   const W = 1000;
-  const rowH = 56;
-  const headerH = 64;
+  const rowH = 64;
+  const headerH = 68;
   const bannerH = 78;
   const addrH = 56;
   const labelH = 46;
-  const subtotalH = 66;
+  const subtotalH = 72;
   const padBottom = 24;
   const tableTop = bannerH + 16 + addrH + 16 + labelH;
   const tableBodyH = headerH + data.rows.length * rowH + subtotalH;
 
   const visibleDetail = (data.detailRows || []).filter(r => !(hideSubItems && r.isSub));
-  const detailRowH = 46;
-  const detailHeaderH = 50;
-  const detailLabelH = 40;
+  const detailRowH = 54;
+  const detailHeaderH = 56;
+  const detailLabelH = 44;
   const hasDetail = visibleDetail.length > 0;
   const detailBlockH = hasDetail ? (16 + detailLabelH + detailHeaderH + visibleDetail.length * detailRowH) : 0;
 
-  const acct = data.account;
+  const acct = getActiveAccount();
   const hasAcct = acct && (acct.bank || acct.number || acct.holder);
-  const acctH = hasAcct ? 64 : 0;
+  const acctH = hasAcct ? 80 : 0;
 
   const H = tableTop + tableBodyH + detailBlockH + acctH + padBottom;
 
@@ -599,22 +708,22 @@ function renderEstimate(data) {
 
   // 배너
   svg += `<rect x="0" y="0" width="${W}" height="${bannerH}" fill="#7A1F38"/>`;
-  svg += `<text x="${W/2}" y="${bannerH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="24" font-weight="700">${escapeXml(data.titleText || '견 적 서')}</text>`;
+  svg += `<text x="${W/2}" y="${bannerH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="26" font-weight="700">${escapeXml(data.titleText || '견 적 서')}</text>`;
   if (data.logoDataUrl) {
-    const logoH = 40, logoW = 90;
-    svg += `<image href="${data.logoDataUrl}" x="${W - logoW - 18}" y="${(bannerH - logoH)/2}" width="${logoW}" height="${logoH}" preserveAspectRatio="xMidYMid meet"/>`;
+    const logoH = 58, logoW = 150;
+    svg += `<image href="${data.logoDataUrl}" x="${W - logoW}" y="${(bannerH - logoH)/2}" width="${logoW}" height="${logoH}" preserveAspectRatio="xMidYMid meet"/>`;
   }
 
   // 주소
   const addrY = bannerH + 16;
   svg += `<rect x="0" y="${addrY}" width="${W}" height="${addrH}" fill="#ffffff" stroke="#1C1C1C" stroke-width="1.2"/>`;
   svg += `<rect x="0" y="${addrY}" width="90" height="${addrH}" fill="#ffffff" stroke="#1C1C1C" stroke-width="1.2"/>`;
-  svg += `<text x="45" y="${addrY + addrH/2}" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700">주소</text>`;
-  svg += `<text x="112" y="${addrY + addrH/2}" dominant-baseline="central" font-size="17">${escapeXml(data.addressText || '')}</text>`;
+  svg += `<text x="45" y="${addrY + addrH/2}" text-anchor="middle" dominant-baseline="central" font-size="21" font-weight="700">주소</text>`;
+  svg += `<text x="112" y="${addrY + addrH/2}" dominant-baseline="central" font-size="21">${escapeXml(data.addressText || '')}</text>`;
 
   // 총 견적 내용 라벨
   const labelY = addrY + addrH + 16;
-  svg += `<text x="0" y="${labelY + labelH/2}" dominant-baseline="central" font-size="19" font-weight="700">총 견적 내용 TOTAL ESTIMATE</text>`;
+  svg += `<text x="0" y="${labelY + labelH/2}" dominant-baseline="central" font-size="24" font-weight="700">총 견적 내용 TOTAL ESTIMATE</text>`;
 
   // 표 헤더
   let y = labelY + labelH;
@@ -624,7 +733,7 @@ function renderEstimate(data) {
     {x: xSupply, w: colSupplyW, text: '공급가'},
     {x: xLabor, w: colLaborW, text: '시공비'},
     {x: xTotal, w: colTotalW, text: '합계'}
-  ], {fill:'#D9D9D9', fontSize:18, bold:true, color:'#1C1C1C'});
+  ], {fill:'#D9D9D9', fontSize:22, minFontSize:18, bold:true, color:'#1C1C1C', autoFit:true});
   y += headerH;
 
   // 데이터 행
@@ -635,24 +744,24 @@ function renderEstimate(data) {
       {x: xSupply, w: colSupplyW, text: fmt(r.supply)},
       {x: xLabor, w: colLaborW, text: fmt(r.labor)},
       {x: xTotal, w: colTotalW, text: fmt(r.total)}
-    ], {fill:'#ffffff', fontSize:16, bold:false, color:'#1C1C1C'});
+    ], {fill:'#ffffff', fontSize:22, minFontSize:16, bold:false, color:'#1C1C1C', autoFit:true});
     y += rowH;
   }
 
   // 소계 행
   svg += `<rect x="0" y="${y}" width="${xTotal}" height="${subtotalH}" fill="#7A1F38" stroke="#1C1C1C" stroke-width="1.2"/>`;
   // '소 계'는 순번+구분 영역 전체의 정중앙에 배치
-  svg += `<text x="${xSupply/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="17" font-weight="700">소 계</text>`;
-  svg += `<text x="${xSupply + colSupplyW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="17" font-weight="700">${fmt(data.subtotal.supply)}</text>`;
-  svg += `<text x="${xLabor + colLaborW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="17" font-weight="700">${fmt(data.subtotal.labor)}</text>`;
+  svg += `<text x="${xSupply/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="23" font-weight="700">소 계</text>`;
+  svg += `<text x="${xSupply + colSupplyW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="23" font-weight="700">${fmt(data.subtotal.supply)}</text>`;
+  svg += `<text x="${xLabor + colLaborW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-size="23" font-weight="700">${fmt(data.subtotal.labor)}</text>`;
   svg += `<rect x="${xTotal}" y="${y}" width="${colTotalW}" height="${subtotalH}" fill="#FFFF00" stroke="#1C1C1C" stroke-width="1.2"/>`;
-  svg += `<text x="${xTotal + colTotalW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#FF0000" font-size="22" font-weight="700">${fmt(data.subtotal.total)}</text>`;
+  svg += `<text x="${xTotal + colTotalW/2}" y="${y + subtotalH/2}" text-anchor="middle" dominant-baseline="central" fill="#FF0000" font-size="26" font-weight="700">${fmt(data.subtotal.total)}</text>`;
   y += subtotalH;
 
   // 세부 항목표 (제품명/수량/공급가/합계)
   if (hasDetail) {
     y += 16;
-    svg += `<text x="0" y="${y + detailLabelH/2}" dominant-baseline="central" font-size="17" font-weight="700">세부 항목</text>`;
+    svg += `<text x="0" y="${y + detailLabelH/2}" dominant-baseline="central" font-size="24" font-weight="700">세부 항목</text>`;
     y += detailLabelH;
 
     const dColSeqW = 60;
@@ -669,7 +778,7 @@ function renderEstimate(data) {
       {x: dxQty, w: dColQtyW, text: '수량'},
       {x: dxSupply, w: dColSupplyW, text: '공급가'},
       {x: dxTotal, w: dColTotalW, text: '합계'}
-    ], {fill:'#D9D9D9', fontSize:15, bold:true, color:'#1C1C1C'});
+    ], {fill:'#D9D9D9', fontSize:20, minFontSize:17, bold:true, color:'#1C1C1C', autoFit:true});
     y += detailHeaderH;
 
     for (const r of visibleDetail) {
@@ -678,11 +787,11 @@ function renderEstimate(data) {
       const isMainNumbered = !sub && !gt && r.seq !== '';
       let style;
       if (gt) {
-        style = {fill:'#5B9BD5', fontSize:15, bold:true, color:'#ffffff'};
+        style = {fill:'#5B9BD5', fontSize:20, minFontSize:16, bold:true, color:'#ffffff', autoFit:true};
       } else if (isMainNumbered) {
-        style = {fill:'#DDEBF7', fontSize:14, bold:true, color:'#1C1C1C'};
+        style = {fill:'#DDEBF7', fontSize:20, minFontSize:15, bold:true, color:'#1C1C1C', autoFit:true};
       } else {
-        style = {fill:'#ffffff', fontSize: sub ? 12 : 14, bold:false, color: sub ? '#6b6b6b' : '#1C1C1C'};
+        style = {fill:'#ffffff', fontSize: sub ? 18 : 20, minFontSize: sub ? 13 : 15, bold:false, color: sub ? '#555555' : '#1C1C1C', autoFit:true};
       }
       if (gt) {
         // 그룹 소계는 우측 '공급가+합계' 두 칸을 하나로 병합해 최종 합계만 중앙 표시
@@ -692,7 +801,9 @@ function renderEstimate(data) {
           {x: dxQty, w: dColQtyW, text: r.qty}
         ], style);
         svg += `<rect x="${dxSupply}" y="${y}" width="${dColSupplyW + dColTotalW}" height="${detailRowH}" fill="${style.fill}" stroke="#1C1C1C" stroke-width="1"/>`;
-        svg += `<text x="${dxSupply + (dColSupplyW + dColTotalW)/2}" y="${y + detailRowH/2}" text-anchor="middle" dominant-baseline="central" font-size="${style.fontSize}" font-weight="700" fill="${style.color}">${escapeXml(fmt(r.total))}</text>`;
+        const gtText = fmt(r.total);
+        const gtFont = fitFontSize(gtText, dColSupplyW + dColTotalW, style.fontSize, style.minFontSize || 14, 18);
+        svg += `<text x="${dxSupply + (dColSupplyW + dColTotalW)/2}" y="${y + detailRowH/2}" text-anchor="middle" dominant-baseline="central" font-size="${gtFont}" font-weight="700" fill="${style.color}">${escapeXml(gtText)}</text>`;
       } else {
         svg += tableCellRow(y, detailRowH, [
           {x: dxSeq, w: dColSeqW, text: r.seq},
@@ -709,9 +820,12 @@ function renderEstimate(data) {
   // 계좌 정보
   if (hasAcct) {
     y += 8;
-    const line = [acct.bank, acct.number, acct.holder ? `(예금주 ${acct.holder})` : ''].filter(Boolean).join('  ');
-    svg += `<rect x="0" y="${y}" width="${W}" height="${acctH - 8}" fill="#F6F4EF" stroke="#D8D4C8" stroke-width="1"/>`;
-    svg += `<text x="${W/2}" y="${y + (acctH-8)/2}" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="#1C1C1C">입금계좌  ${escapeXml(line)}</text>`;
+    const line = `입금계좌  ${[acct.bank, acct.number, acct.holder ? `(예금주 ${acct.holder})` : ''].filter(Boolean).join('  ')}`;
+    const boxH = acctH - 8;
+    // 행 높이를 적극 활용하되, 긴 계좌정보만 폭에 맞춰 자동 축소
+    const acctFont = Math.min(28, fitFontSize(line, W, Math.floor(boxH * 0.42), 18, 28));
+    svg += `<rect x="0" y="${y}" width="${W}" height="${boxH}" fill="#F6F4EF" stroke="#D8D4C8" stroke-width="1"/>`;
+    svg += `<text x="${W/2}" y="${y + boxH/2}" text-anchor="middle" dominant-baseline="central" font-size="${acctFont}" font-weight="700" fill="#1C1C1C">${escapeXml(line)}</text>`;
   }
 
   svg += `</svg>`;
@@ -723,7 +837,10 @@ function tableCellRow(y, h, cells, style) {
   let out = '';
   for (const cell of cells) {
     out += `<rect x="${cell.x}" y="${y}" width="${cell.w}" height="${h}" fill="${style.fill}" stroke="#1C1C1C" stroke-width="1"/>`;
-    out += `<text x="${cell.x + cell.w/2}" y="${y + h/2}" text-anchor="middle" dominant-baseline="central" font-size="${style.fontSize}" font-weight="${style.bold ? 700 : 400}" fill="${style.color}">${escapeXml(cell.text)}</text>`;
+    const preferred = cell.fontSize || style.fontSize;
+    const minSize = cell.minFontSize || style.minFontSize || Math.max(11, preferred - 6);
+    const fontSize = style.autoFit === false ? preferred : fitFontSize(cell.text, cell.w, preferred, minSize, 12);
+    out += `<text x="${cell.x + cell.w/2}" y="${y + h/2}" text-anchor="middle" dominant-baseline="central" font-size="${fontSize}" font-weight="${style.bold ? 700 : 400}" fill="${style.color}">${escapeXml(cell.text)}</text>`;
   }
   return out;
 }
@@ -757,34 +874,81 @@ function drawSvgToCanvas(svgStr, w, h) {
   img.src = url;
 }
 
-btnDownload.addEventListener('click', () => {
+function isIOS() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('이미지 생성 실패')), 'image/png');
+  });
+}
+
+async function shareOrSaveImage(blob) {
+  const file = new File([blob], '견적서.png', { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+    await navigator.share({ files: [file], title: '견적서' });
+    return true;
+  }
+  return false;
+}
+
+btnDownload.addEventListener('click', async () => {
   if (!lastCanvas) return;
-  const link = document.createElement('a');
-  link.download = '견적서.png';
-  link.href = lastCanvas.toDataURL('image/png');
-  link.click();
+  try {
+    const blob = await canvasToBlob(lastCanvas);
+
+    // iPhone/iPad에서는 <a download>가 불안정하므로 공유 시트를 우선 사용
+    if (isIOS()) {
+      const shared = await shareOrSaveImage(blob);
+      if (shared) {
+        setStatus('공유 메뉴에서 “이미지 저장”을 선택하면 사진 앱에 저장됩니다.');
+        return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.download = '견적서.png';
+    link.href = url;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) {
+    try {
+      const blob = await canvasToBlob(lastCanvas);
+      const shared = await shareOrSaveImage(blob);
+      if (!shared) throw e;
+    } catch (e2) {
+      setStatus('이미지 저장을 시작하지 못했어요. Safari에서 열어 다시 시도해주세요.', true);
+    }
+  }
 });
 
 btnCopy.addEventListener('click', async () => {
   if (!lastCanvas) return;
   try {
-    lastCanvas.toBlob(async (blob) => {
+    const blob = await canvasToBlob(lastCanvas);
+    if (navigator.clipboard && window.ClipboardItem) {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       copyMsg.classList.add('show');
       setTimeout(() => copyMsg.classList.remove('show'), 2500);
-    }, 'image/png');
+      return;
+    }
+    throw new Error('clipboard unsupported');
   } catch (e) {
-    setStatus('클립보드 복사가 지원되지 않는 환경이에요. "이미지로 저장"을 이용해주세요.', true);
+    try {
+      const blob = await canvasToBlob(lastCanvas);
+      const shared = await shareOrSaveImage(blob);
+      if (shared) {
+        setStatus('직접 복사를 지원하지 않아 공유 메뉴를 열었습니다.');
+        return;
+      }
+    } catch (_) {}
+    setStatus('이 아이폰 환경에서는 이미지 직접 복사가 제한됩니다. “이미지로 저장”을 이용해주세요.', true);
   }
 });
-</script>
-
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./service-worker.js').catch(() => {});
-  });
-}
 </script>
 </body>
 </html>
