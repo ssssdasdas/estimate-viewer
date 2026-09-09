@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>견적서 뷰어</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#7A1F38">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="견적서 뷰어">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" onerror="window.__libLoadFail && window.__libLoadFail('xlsx')"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" onerror="window.__libLoadFail && window.__libLoadFail('jszip')"></script>
 <style>
@@ -949,6 +955,55 @@ btnCopy.addEventListener('click', async () => {
     setStatus('이 아이폰 환경에서는 이미지 직접 복사가 제한됩니다. “이미지로 저장”을 이용해주세요.', true);
   }
 });
+
+
+// ---- PWA 자동 업데이트 (v5) ----
+(function setupPwaAutoUpdate() {
+  if (!('serviceWorker' in navigator)) return;
+
+  let reloadingForUpdate = false;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloadingForUpdate) return;
+    reloadingForUpdate = true;
+    // 새 서비스워커가 활성화되면 현재 앱 화면을 한 번만 최신본으로 다시 불러옴
+    window.location.reload();
+  });
+
+  window.addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('./service-worker.js', {
+        scope: './',
+        updateViaCache: 'none'
+      });
+
+      // 앱을 열 때마다 새 service-worker.js가 있는지 즉시 확인
+      await reg.update();
+
+      // 이미 대기 중인 새 워커가 있다면 바로 활성화 요청
+      if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+
+      reg.addEventListener('updatefound', () => {
+        const worker = reg.installing;
+        if (!worker) return;
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+            worker.postMessage({ type: 'SKIP_WAITING' });
+          }
+        });
+      });
+
+      // 앱을 오래 켜둔 경우에도 포커스가 돌아오면 업데이트 확인
+      window.addEventListener('focus', () => reg.update().catch(() => {}));
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+      });
+    } catch (e) {
+      console.warn('PWA 자동 업데이트 설정 실패:', e);
+    }
+  });
+})();
+
 </script>
 </body>
 </html>
