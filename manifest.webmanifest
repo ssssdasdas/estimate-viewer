@@ -1,12 +1,12 @@
 {
-  "name": "대림 바스&키친 견적서",
+  "name": "대림 바스&키친 통합견적기",
   "short_name": "대림 견적서",
-  "description": "엑셀 견적서를 모바일에서 이미지 견적서로 변환",
+  "description": "OMS 엑셀 및 이미지 OCR 통합 견적 편집",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#FAFAF8",
-  "theme_color": "#7A1F38",
+  "background_color": "#f2f5f7",
+  "theme_color": "#17656b",
   "icons": [
     {
       "src": "icon-192.png",
